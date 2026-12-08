@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { notifyDeck } from './deckNotify.js';
+import { notifyDeck, notifyDeckName } from './deckNotify.js';
 
 let dir: string;
 let calls: string; // one line per run of the fake deck: its arguments
@@ -45,5 +45,36 @@ describe.skipIf(process.platform === 'win32')('notifyDeck', () => {
     notifyDeck('sid-1', 'ask', deck);
     await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(2));
     expect(logged.mock.calls[1]).toEqual(['[deck] agent-host ask failed:', 'unknown word']);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('notifyDeckName', () => {
+  beforeEach(() => {
+    // One line per argument, so a name with a space is seen to arrive as one argument.
+    fs.writeFileSync(deck, `#!/bin/sh\nfor a in "$@"; do printf '[%s]' "$a" >> "${calls}"; done\necho >> "${calls}"\n`, { mode: 0o755 });
+  });
+
+  it('runs deck agent-host with the session id, "name" and the name as one argument', async () => {
+    expect(notifyDeckName('sid-1', ' hmi 총괄 ', deck)).toBeUndefined();
+    await vi.waitFor(() => expect(ran()).toEqual(['[agent-host][sid-1][name][hmi 총괄]']));
+  });
+
+  it('runs nothing without a command, a session id or a name, or for a name deck would read as an option', async () => {
+    notifyDeckName('sid-1', 'a4d-총괄', '');
+    notifyDeckName('', 'a4d-총괄', deck);
+    notifyDeckName('sid-1', undefined, deck);
+    notifyDeckName('sid-1', '  ', deck); // never clears a name deck already has
+    notifyDeckName('sid-1', '--config', deck);
+    notifyDeckName('sid-2', 'a4d-총괄', deck);
+    await vi.waitFor(() => expect(ran()).toContain('[agent-host][sid-2][name][a4d-총괄]'));
+    expect(ran()).toEqual(['[agent-host][sid-2][name][a4d-총괄]']);
+  });
+
+  it('logs a failing deck and does not throw', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fs.writeFileSync(deck, '#!/bin/sh\necho "usage" >&2\nexit 1\n', { mode: 0o755 });
+    expect(() => notifyDeckName('sid-1', 'a4d-총괄', deck)).not.toThrow();
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledTimes(1));
+    expect(logged.mock.calls[0]).toEqual(['[deck] agent-host name failed:', 'usage']);
   });
 });

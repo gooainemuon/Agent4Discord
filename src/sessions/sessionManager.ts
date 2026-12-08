@@ -20,6 +20,7 @@ import { getClaudeExecutable } from '../utils/claudeCli.js';
 import { createDiscordToolServer, getUploadLimit } from '../tools/discordTools.js';
 import { sessionContextOptions } from './sessionContext.js';
 import { attachRefusal } from '../utils/attachPolicy.js';
+import { notifyDeckName } from '../utils/deckNotify.js';
 import type { ThreadMode } from '../config.js';
 
 export type SessionState = 'idle' | 'running' | 'stopped' | 'archived';
@@ -199,6 +200,8 @@ class SessionManager extends EventEmitter {
       throw new Error(`Session for channel ${channelId} is ${session.state}`);
     }
     session.state = 'running';
+    // Every turn, because deck forgets the name when the session's process ends (bot restart, /a4d clear).
+    notifyDeckName(session.sessionId, session.sessionName);
     const msg = {
       type: 'user',
       message: { role: 'user', content },
@@ -332,6 +335,8 @@ class SessionManager extends EventEmitter {
             if (sysMsg.subtype === 'init' && sysMsg.session_id && sysMsg.session_id !== session.sessionId) {
               session.sessionId = sysMsg.session_id;
               this.emit('session_id', session.channelId, session.guildId, session.sessionId);
+              // The turn that named a new session started before its id was known.
+              notifyDeckName(session.sessionId, session.sessionName);
             }
             if ((sysMsg as any).subtype === 'local_command_output') {
               this.emit('local_command_output', session.channelId, (sysMsg as any).content);

@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionManager, type ActiveSession } from './sessionManager.js';
+import { notifyDeckName } from '../utils/deckNotify.js';
+
+vi.mock('../utils/deckNotify.js', () => ({ notifyDeckName: vi.fn() })); // never the device's real deck
+
+beforeEach(() => {
+  vi.mocked(notifyDeckName).mockClear();
+});
 
 function fake(channelId: string, sessionId: string, state: ActiveSession['state'] = 'idle'): ActiveSession {
   return { channelId, sessionId, state } as ActiveSession;
@@ -47,5 +54,34 @@ describe('event processing', () => {
     })() as unknown as ActiveSession['query'];
     await (sessionManager as unknown as { _processEvents(s: ActiveSession): Promise<void> })._processEvents(session);
     expect(seen).toEqual(['running', 'running', 'idle']);
+  });
+});
+
+describe('deck (session name told to muon-hmi deck)', () => {
+  const map = (sessionManager as unknown as { sessions: Map<string, ActiveSession> }).sessions;
+  const processEvents = (s: ActiveSession) =>
+    (sessionManager as unknown as { _processEvents(s: ActiveSession): Promise<void> })._processEvents(s);
+
+  it('tells the name at the start of every turn', () => {
+    const session = { channelId: 'chD', sessionId: 's-d', sessionName: 'a4d-총괄', state: 'idle', resolveNext: null, pendingMessages: [] } as unknown as ActiveSession;
+    map.set('chD', session);
+    try {
+      sessionManager.sendMessage('chD', 'one');
+      sessionManager.sendMessage('chD', 'two');
+      expect(vi.mocked(notifyDeckName).mock.calls).toEqual([['s-d', 'a4d-총괄'], ['s-d', 'a4d-총괄']]);
+    } finally {
+      map.delete('chD');
+    }
+  });
+
+  it('tells the name again when the SDK reports a new session id, and not for an id it already had', async () => {
+    const session = { channelId: 'chN', guildId: 'g', sessionId: '', sessionName: 'a4d-총괄', state: 'running' } as ActiveSession;
+    session.query = (async function* () {
+      yield { type: 'system', subtype: 'init', session_id: 's-new' };
+      yield { type: 'system', subtype: 'init', session_id: 's-new' };
+      yield { type: 'result', subtype: 'success', total_cost_usd: 0 };
+    })() as unknown as ActiveSession['query'];
+    await processEvents(session);
+    expect(vi.mocked(notifyDeckName).mock.calls).toEqual([['s-new', 'a4d-총괄']]);
   });
 });

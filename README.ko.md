@@ -145,7 +145,7 @@ A4D - Sessions
 
 `toolThreadMode`(기본 `turn`)는 새 세션의 도구 스레드 모드입니다. `/a4d threads` 로 세션별로 바꾸며 재개 후에도 유지됩니다. 비공개 폴링 스레드에는 봇의 **비공개 스레드 만들기** 권한이 필요하고, 없으면 폴링 호출도 턴 스레드로 갑니다.
 
-`deckCommand`(기본 빈 값, `config.json` 에서만 읽음)는 muon-hmi 의 `deck`(이 기기의 Claude Code 세션 상태를 보드에 보이는 PC 앱) 경로입니다. 적어 두면 봇이 승인 버튼을 올릴 때 `<deckCommand> agent-host <Claude 세션 id> ask` 를, 그 채널에 열린 마지막 요청에 답이 오면 `allow` 나 `deny` 를 불러서 보드에 "입력 대기"가 보입니다. 묻지 않고 허용한 호출은 알리지 않습니다. 봇은 deck 을 기다리지 않고, deck 이 없거나 실패하면 로그만 남깁니다. 모든 세션은 환경 변수 `DECK_AGENT_KIND=discord` 를 달고 시작하며 deck 의 훅이 이것을 세션 종류로 보입니다. 설정은 요청마다 다시 읽고, 환경 변수는 봇을 다시 띄워야 들어갑니다.
+`deckCommand`(기본 빈 값, `config.json` 에서만 읽음)는 muon-hmi 의 `deck`(이 기기의 Claude Code 세션 상태를 보드에 보이는 PC 앱) 경로입니다. 적어 두면 봇이 승인 버튼을 올릴 때 `<deckCommand> agent-host <Claude 세션 id> ask` 를, 그 채널에 열린 마지막 요청에 답이 오면 `allow` 나 `deny` 를 불러서 보드에 "입력 대기"가 보입니다. 묻지 않고 허용한 호출은 알리지 않습니다. "너는 <세션명>"으로 이름을 받은 세션은 턴을 시작할 때마다, 그리고 세션 id 가 바뀔 때 `<deckCommand> agent-host <Claude 세션 id> name <세션명>` 도 불러서 보드에 폴더 이름 대신 세션명이 보입니다. 봇은 deck 을 기다리지 않고, deck 이 없거나 실패하면 로그만 남깁니다. 모든 세션은 환경 변수 `DECK_AGENT_KIND=discord` 를 달고 시작하며 deck 의 훅이 이것을 세션 종류로 보입니다. 설정은 요청마다 다시 읽고, 환경 변수는 봇을 다시 띄워야 들어갑니다.
 
 ### 세션 규칙
 
