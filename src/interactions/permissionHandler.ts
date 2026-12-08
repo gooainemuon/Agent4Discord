@@ -14,6 +14,7 @@ import { COLORS } from '../formatters/embedBuilder.js';
 import { formatToolInput, getToolEmoji } from '../formatters/toolFormatter.js';
 import { sessionManager } from '../sessions/sessionManager.js';
 import { isAutoAllowed } from '../utils/autoAllow.js';
+import { notifyDeck } from '../utils/deckNotify.js';
 
 // Tools whose "Always Allow" would be far broader than the one request shown.
 const NO_ALWAYS_ALLOW = new Set(['Bash']);
@@ -39,6 +40,17 @@ export function cancelPendingPermissions(channelId: string): void {
 }
 
 sessionManager.on('stopped', (channelId: string) => cancelPendingPermissions(channelId));
+
+/**
+ * Tell deck what the user answered, once no other request is open in the channel: tools called side
+ * by side each post one, and the session waits until the last is answered.
+ */
+function notifyAnswered(channelId: string, word: 'allow' | 'deny'): void {
+  for (const pending of pendingPermissions.values()) {
+    if (pending.channelId === channelId) return;
+  }
+  notifyDeck(sessionManager.getSession(channelId)?.sessionId ?? '', word);
+}
 
 // Per-channel set of tool names that the user has "Always Allowed"
 const alwaysAllowedTools = new Map<string, Set<string>>();
@@ -137,6 +149,8 @@ export async function requestPermission(
     const live = sessionManager.getSession(channel.id);
     if (!live || live.state === 'stopped' || live.state === 'archived') {
       pendingPermissions.get(requestId)?.cancel();
+    } else {
+      notifyDeck(live.sessionId, 'ask');
     }
   });
 }
@@ -178,6 +192,7 @@ export async function handlePermission(interaction: ButtonInteraction): Promise<
       .setTitle('Permission Granted')
       .setColor(COLORS.IDLE);
     pending.resolve({ behavior: 'allow', updatedInput: pending.toolInput }); // first: a failed edit must not leave the tool waiting
+    notifyAnswered(pending.channelId, 'allow');
     await interaction.update({ embeds: [embed], components: [buildDisabledRow()] }).catch(() => {});
   } else if (action === 'always') {
     // Add to always-allowed set for this channel/session
@@ -190,12 +205,14 @@ export async function handlePermission(interaction: ButtonInteraction): Promise<
       .setTitle(`Permission Granted (Always: ${pending.toolName})`)
       .setColor(COLORS.IDLE);
     pending.resolve({ behavior: 'allow', updatedInput: pending.toolInput }); // first: a failed edit must not leave the tool waiting
+    notifyAnswered(pending.channelId, 'allow');
     await interaction.update({ embeds: [embed], components: [buildDisabledRow()] }).catch(() => {});
   } else if (action === 'deny') {
     const embed = EmbedBuilder.from(interaction.message.embeds[0])
       .setTitle('Permission Denied')
       .setColor(COLORS.STOPPED);
     pending.resolve({ behavior: 'deny', message: 'User denied via Discord' });
+    notifyAnswered(pending.channelId, 'deny');
     await interaction.update({ embeds: [embed], components: [buildDisabledRow()] }).catch(() => {});
   }
 }

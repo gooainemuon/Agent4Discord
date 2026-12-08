@@ -67,6 +67,12 @@ describe('shared defaults (a4d.defaults.json)', () => {
     expect(config).toMatchObject({ discordToken: 't', discordClientId: 'c', ownerIds: ['2'] });
   });
 
+  it('takes deckCommand from config.json only: it is a program this device runs', async () => {
+    expect((await loadWithDefaults({ deckCommand: '/shared/deck' }, {})).deckCommand).toBe('');
+    expect((await loadWithDefaults({ deckCommand: '/shared/deck' }, { deckCommand: ' /here/deck ' })).deckCommand).toBe('/here/deck');
+    expect((await loadWithDefaults({}, { deckCommand: 7 })).deckCommand).toBe('');
+  });
+
   it('falls back to the built-in values when the shared file is missing or broken', async () => {
     expect((await loadWithDefaults('{not json', {})).maxSessionsPerUser).toBe(10);
   });

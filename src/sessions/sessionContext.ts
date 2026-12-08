@@ -7,6 +7,8 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk';
 
 /** Set in every Discord session so hooks and scripts can tell it apart from app/terminal sessions. */
 export const SESSION_ENV_FLAG = 'A4D_SESSION';
+/** Read by muon-hmi's deck hook (see deckNotify.ts): the kind of session its board card shows. */
+export const DECK_KIND_ENV = 'DECK_AGENT_KIND';
 
 const RULES_RELATIVE = nodePath.join('.claude', 'modes', 'discord.md');
 /** The rules every device's bot gives its sessions: the repository's rules/ (two levels above this file). */
@@ -51,6 +53,6 @@ export function sessionContextOptions(
   return {
     settingSources: ['user', 'project', 'local'],
     systemPrompt: { type: 'preset', preset: 'claude_code', append: buildDiscordRules(cwd, homeDir, rulesDir) },
-    env: { ...process.env, [SESSION_ENV_FLAG]: '1' },
+    env: { ...process.env, [SESSION_ENV_FLAG]: '1', [DECK_KIND_ENV]: 'discord' },
   };
 }

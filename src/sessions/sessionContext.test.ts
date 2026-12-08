@@ -4,6 +4,7 @@ import nodePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   buildDiscordRules,
+  DECK_KIND_ENV,
   discordRulesPaths,
   REPO_RULES_DIR,
   sessionContextOptions,
@@ -85,6 +86,7 @@ describe('sessionContextOptions', () => {
     expect(opts.settingSources).toEqual(['user', 'project', 'local']);
     expect(opts.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(opts.env?.[SESSION_ENV_FLAG]).toBe('1');
+    expect(opts.env?.[DECK_KIND_ENV]).toBe('discord');
     expect(opts.env?.PATH).toBe(process.env.PATH);
   });
 });

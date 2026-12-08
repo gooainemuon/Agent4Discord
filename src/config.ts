@@ -26,6 +26,8 @@ export interface AppConfig {
   autoResumeSessions: boolean;
   /** Default tool-thread mode for new sessions; `/a4d threads` changes it per session. */
   toolThreadMode: ThreadMode;
+  /** Path of muon-hmi's `deck` on this device, told about permission requests (deckNotify.ts). Empty = none. */
+  deckCommand: string;
 }
 
 export const CONFIG_DIR: string = path.join(os.homedir(), '.agent4discord');
@@ -38,7 +40,8 @@ export const REPO_DEFAULTS_PATH: string = path.resolve(path.dirname(fileURLToPat
 
 /** The device's own bot: written by --setup, never taken from the shared defaults. */
 export type DeviceConfig = Pick<AppConfig, 'discordToken' | 'discordClientId' | 'ownerIds'> & Partial<AppConfig>;
-const DEVICE_KEYS = ['discordToken', 'discordClientId', 'ownerIds'];
+// deckCommand too: it is a program the bot runs, and other devices have no deck.
+const DEVICE_KEYS = ['discordToken', 'discordClientId', 'ownerIds', 'deckCommand'];
 
 function readSharedDefaults(file: string): Record<string, unknown> {
   try {
@@ -95,6 +98,7 @@ export function loadConfig(sharedDefaultsFile: string = REPO_DEFAULTS_PATH): App
       : (DEFAULTS.maxSessionsPerUser as number),
     autoResumeSessions: typeof obj['autoResumeSessions'] === 'boolean' ? obj['autoResumeSessions'] : true,
     toolThreadMode: isThreadMode(obj['toolThreadMode']) ? obj['toolThreadMode'] : DEFAULT_THREAD_MODE,
+    deckCommand: typeof obj['deckCommand'] === 'string' ? obj['deckCommand'].trim() : '',
   };
 }
 

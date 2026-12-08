@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TextChannel } from 'discord.js';
-import { requestPermission } from './permissionHandler.js';
+import type { ButtonInteraction, TextChannel } from 'discord.js';
+import { clearAlwaysAllowed, handlePermission, requestPermission } from './permissionHandler.js';
 import { sessionManager, type ActiveSession } from '../sessions/sessionManager.js';
+import { notifyDeck } from '../utils/deckNotify.js';
+
+vi.mock('../utils/deckNotify.js', () => ({ notifyDeck: vi.fn() })); // never the device's real deck
 
 const map = (sessionManager as unknown as { sessions: Map<string, ActiveSession> }).sessions;
 
@@ -18,9 +21,23 @@ function buttonIds(send: ReturnType<typeof fakeChannel>['send']): string[] {
   return msg.components[0].toJSON().components.map((c) => c.custom_id.split(':').pop()!);
 }
 
+/** Click a button of the `nth` request posted to `send`. */
+async function click(send: ReturnType<typeof fakeChannel>['send'], action: string, userId = 'u1', nth = 0): Promise<void> {
+  const msg = send.mock.calls[nth][0] as { components: { toJSON(): { components: { custom_id: string }[] } }[] };
+  const customId = msg.components[0].toJSON().components.map((c) => c.custom_id).find((id) => id.endsWith(`:${action}`))!;
+  await handlePermission({
+    customId,
+    user: { id: userId },
+    message: { embeds: [{ title: 'Permission Request' }] },
+    update: vi.fn(async () => undefined),
+    reply: vi.fn(async () => undefined),
+  } as unknown as ButtonInteraction);
+}
+
 afterEach(() => {
   map.clear();
   vi.useRealTimers();
+  vi.mocked(notifyDeck).mockClear();
 });
 
 describe('requestPermission', () => {
@@ -92,3 +109,73 @@ describe('requestPermission', () => {
   });
 });
 
+describe('deck (permission requests told to muon-hmi deck)', () => {
+  const ISSUE = 'mcp__github__create_issue';
+
+  it('says ask when the buttons are up, then what the user answered', async () => {
+    const { channel, send } = fakeChannel('ch-deck');
+    const result = requestPermission(channel, 'u1', 'Bash', { command: 'rm -rf build' });
+    await vi.waitFor(() => expect(notifyDeck).toHaveBeenCalledWith('sid-ch-deck', 'ask'));
+
+    await click(send, 'allow');
+    await expect(result).resolves.toMatchObject({ behavior: 'allow' });
+    expect(vi.mocked(notifyDeck).mock.calls).toEqual([['sid-ch-deck', 'ask'], ['sid-ch-deck', 'allow']]);
+  });
+
+  it('says deny for Deny and allow for Always Allow', async () => {
+    const denied = fakeChannel('ch-deny');
+    const r1 = requestPermission(denied.channel, 'u1', ISSUE, { title: 'x' });
+    await vi.waitFor(() => expect(denied.send).toHaveBeenCalled());
+    await click(denied.send, 'deny');
+    await expect(r1).resolves.toMatchObject({ behavior: 'deny' });
+    expect(notifyDeck).toHaveBeenLastCalledWith('sid-ch-deny', 'deny');
+
+    const always = fakeChannel('ch-always');
+    const r2 = requestPermission(always.channel, 'u1', ISSUE, { title: 'x' });
+    await vi.waitFor(() => expect(always.send).toHaveBeenCalled());
+    await click(always.send, 'always');
+    await expect(r2).resolves.toMatchObject({ behavior: 'allow' });
+    expect(notifyDeck).toHaveBeenLastCalledWith('sid-ch-always', 'allow');
+
+    // Passed without buttons from now on: deck learns that from its hook, not from the bot.
+    vi.mocked(notifyDeck).mockClear();
+    await requestPermission(always.channel, 'u1', ISSUE, { title: 'y' });
+    expect(notifyDeck).not.toHaveBeenCalled();
+    clearAlwaysAllowed('ch-always');
+  });
+
+  it('keeps the session waiting until the last open request of the channel is answered', async () => {
+    const { channel, send } = fakeChannel('ch-two');
+    const r1 = requestPermission(channel, 'u1', 'Bash', { command: 'rm a' });
+    const r2 = requestPermission(channel, 'u1', 'Bash', { command: 'rm b' });
+    await vi.waitFor(() => expect(notifyDeck).toHaveBeenCalledTimes(2)); // ask, ask
+    vi.mocked(notifyDeck).mockClear();
+
+    await click(send, 'deny');
+    await expect(r1).resolves.toMatchObject({ behavior: 'deny' });
+    expect(notifyDeck).not.toHaveBeenCalled(); // the other request is still open
+
+    await click(send, 'allow', 'u1', 1);
+    await expect(r2).resolves.toMatchObject({ behavior: 'allow' });
+    expect(vi.mocked(notifyDeck).mock.calls).toEqual([['sid-ch-two', 'allow']]);
+  });
+
+  it('says nothing for calls allowed without asking, other users\' clicks, Details, or a session that ended', async () => {
+    const safe = fakeChannel('ch-quiet');
+    await requestPermission(safe.channel, 'u1', 'Read', { file_path: '/p/a.ts' });
+    expect(notifyDeck).not.toHaveBeenCalled();
+
+    const dead = fakeChannel('ch-gone', 'stopped');
+    await requestPermission(dead.channel, 'u1', ISSUE, { title: 'x' });
+    expect(notifyDeck).not.toHaveBeenCalled();
+
+    const open = fakeChannel('ch-open');
+    const result = requestPermission(open.channel, 'u1', ISSUE, { title: 'x' });
+    await vi.waitFor(() => expect(notifyDeck).toHaveBeenCalledTimes(1)); // ask
+    await click(open.send, 'allow', 'someone-else');
+    await click(open.send, 'details');
+    sessionManager.emit('stopped', 'ch-open');
+    await expect(result).resolves.toMatchObject({ behavior: 'deny' });
+    expect(notifyDeck).toHaveBeenCalledTimes(1);
+  });
+});

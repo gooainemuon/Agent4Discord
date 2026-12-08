@@ -145,6 +145,8 @@ Settings live in two places, so that each device can run its own bot and still b
 
 `toolThreadMode` (default `turn`) is the tool-thread mode new sessions start with; `/a4d threads` changes it per session and the choice survives a resume. The private polling thread needs the bot's **Create Private Threads** permission; without it polling calls fall back to the turn thread.
 
+`deckCommand` (default empty, read from `config.json` only) is the path of muon-hmi's `deck`, a PC app that shows this device's Claude Code sessions on a board. When set, the bot runs `<deckCommand> agent-host <claude session id> ask` when it posts permission buttons, and `allow` or `deny` when the last open request of the channel is answered, so the board shows that the session waits for you. Calls the bot allows without asking are not reported. The bot does not wait for deck, and a missing or failing deck is only logged. Every session also starts with `DECK_AGENT_KIND=discord` in its environment, which deck's hook shows as the session's kind. The setting is read on each request; the environment variable needs a bot restart.
+
 ### Session rules
 
 The bot appends rules to every Discord session's system prompt in this order, skipping missing files:
