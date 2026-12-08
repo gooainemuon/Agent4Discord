@@ -21,3 +21,13 @@ config.local.json
 
 # hivemind project docs/tasks are local-only, never committed.
 /hivemind/
+
+# Session coordination for the people working on this repo (inbox, handoff notes, work logs,
+# inbox routing) is local-only too.
+/.planning/
+/작업로그문서/
+/.claude/a4d-inbox.json
+
+# Editor and OS files
+.DS_Store
+.vscode/
