@@ -8,6 +8,7 @@ import { getSessionsForGuild, saveSessionToGuild } from './sessionStore.js';
 import { inboxWatchNote, startInboxWatch } from './inboxWatch.js';
 import { buildStatusEmbed, COLORS } from '../formatters/embedBuilder.js';
 import { createPermissionCallback } from '../interactions/permissionHandler.js';
+import { notifyDeckName } from '../utils/deckNotify.js';
 import type { SessionEntry } from '../guild.js';
 
 export type RestoreResult =
@@ -113,6 +114,8 @@ async function restoreUnlocked(
   session.threadMode = threadMode;
   session.inboxWatch = inboxWatch;
   saveSessionToGuild(guildId, channel.id, sessionId, cwd, userId, effort, permissionMode, sessionName, threadMode);
+  // A resume keeps the session id, so no init reports a new one, and the next turn may be hours away.
+  notifyDeckName(sessionId, sessionName);
   // Picks up from the stored cursor, so files that arrived while the bot was down are passed on.
   const watch = startInboxWatch(session);
 

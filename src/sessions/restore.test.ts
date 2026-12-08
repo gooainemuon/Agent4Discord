@@ -41,6 +41,8 @@ function fakeChannel(id: string, sessionIdField: string, dir = '/proj') {
 
 const client = { user: { id: BOT } } as unknown as Client;
 
+vi.mock('../utils/deckNotify.js', () => ({ notifyDeck: vi.fn(), notifyDeckName: vi.fn() })); // never the device's real deck
+
 beforeEach(() => {
   home = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'a4d-restore-'));
   process.env.HOME = home;
@@ -81,6 +83,17 @@ describe('restoreChannelSession', () => {
     expect(result).toMatchObject({ ok: true, sessionId: 'stored-id', cwd: '/proj' });
     expect(resume.mock.calls[0][3]).toBe('stored-id');
     expect(edit).toHaveBeenCalledOnce();
+  });
+
+  it("tells deck the resumed session's name, which a resume with the same id would otherwise leave to the next turn", async () => {
+    writeGuild({ ch9: { sessionId: 'sid-9', cwd: '/proj', createdAt: 't', userId: 'u', sessionName: 'a4d-총괄' } });
+    const { sessionManager, resume, restoreChannelSession } = await load();
+    // A named session also gets its inbox watch looked up, which reads the session's folder.
+    resume.mockReturnValueOnce({ totalCostUsd: 0, cwd: home } as ReturnType<typeof sessionManager.resumeSession>);
+    const { notifyDeckName } = await import('../utils/deckNotify.js');
+    vi.mocked(notifyDeckName).mockClear();
+    await restoreChannelSession(fakeChannel('ch9', 'sid-9').channel, GUILD, 'u', client);
+    expect(notifyDeckName).toHaveBeenCalledExactlyOnceWith('sid-9', 'a4d-총괄');
   });
 
   it('refuses a session that another channel already runs', async () => {
