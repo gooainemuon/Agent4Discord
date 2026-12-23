@@ -28,6 +28,8 @@ export interface AppConfig {
   toolThreadMode: ThreadMode;
   /** Path of muon-hmi's `deck` on this device, told about permission requests (deckNotify.ts). Empty = none. */
   deckCommand: string;
+  /** Hand a named session over by itself when it is idle and its context use is at least this %. 0 = off. */
+  autoHandoffContextPct: number;
 }
 
 export const CONFIG_DIR: string = path.join(os.homedir(), '.agent4discord');
@@ -59,6 +61,7 @@ const DEFAULTS: Partial<AppConfig> = {
   logLevel: 'info',
   maxSessionsPerUser: 10,
   autoResumeSessions: true,
+  autoHandoffContextPct: 25,
 };
 
 export function loadConfig(sharedDefaultsFile: string = REPO_DEFAULTS_PATH): AppConfig {
@@ -99,6 +102,9 @@ export function loadConfig(sharedDefaultsFile: string = REPO_DEFAULTS_PATH): App
     autoResumeSessions: typeof obj['autoResumeSessions'] === 'boolean' ? obj['autoResumeSessions'] : true,
     toolThreadMode: isThreadMode(obj['toolThreadMode']) ? obj['toolThreadMode'] : DEFAULT_THREAD_MODE,
     deckCommand: typeof obj['deckCommand'] === 'string' ? obj['deckCommand'].trim() : '',
+    autoHandoffContextPct: typeof obj['autoHandoffContextPct'] === 'number' && obj['autoHandoffContextPct'] >= 0 && obj['autoHandoffContextPct'] <= 100
+      ? obj['autoHandoffContextPct']
+      : (DEFAULTS.autoHandoffContextPct as number),
   };
 }
 

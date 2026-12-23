@@ -1,21 +1,21 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
 import { sessionManager } from '../sessions/sessionManager.js';
 import { requireSessionChannel } from './sessionChannel.js';
 import { startTyping } from '../sessions/eventHandler.js';
-import { rememberHandoffRoot, updateSessionNameInGuild } from '../sessions/sessionStore.js';
+import { rememberHandoffRoot } from '../sessions/sessionStore.js';
 import {
   buildHandoffPrompt,
+  buildWorkNotePrompt,
   findLatestHandoff,
-  handoffFolderName,
   handoffRootsFor,
   isValidSessionName,
+  planHandoff,
+  readWorkNote,
   resolveHandoffRoot,
-  usesHandoffNotes,
 } from '../sessions/handoff.js';
 import { displayPath } from '../interactions/directoryBrowser.js';
-import { startInboxWatch } from '../sessions/inboxWatch.js';
+import { nameLane } from '../sessions/laneStart.js';
 
 /**
  * Handle `/a4d handoff [dir] [name]` -- ask the session to hand over to the next session of its lane.
@@ -23,6 +23,8 @@ import { startInboxWatch } from '../sessions/inboxWatch.js';
  * elsewhere the bot makes `<root>/YYYY-MM-DD-hhmm-<세션명>/` for its 인계 노트, 인박스 and 작업 로그.
  * `dir` (default: the project's .planning/handoff/, made if missing) is remembered
  * for this directory; `name` sets the session name when the session has none.
+ * When the lane's newest note has an open work note (a task over several sessions) and no `dir` is given,
+ * the session appends an entry to that work note instead of writing a new note.
  */
 export async function handleHandoff(interaction: ChatInputCommandInteraction): Promise<void> {
   const ctx = await requireSessionChannel(interaction, { liveOnly: true });
@@ -47,9 +49,36 @@ export async function handleHandoff(interaction: ChatInputCommandInteraction): P
   }
 
   const dirOpt = interaction.options.getString('dir')?.trim();
-  const root = dirOpt ? resolveHandoffRoot(dirOpt, session.cwd) : handoffRootsFor(guild.id, session.cwd)[0];
-  const kind = usesHandoffNotes(root, session.cwd) ? 'note' : 'folder';
-  const target = path.join(root, handoffFolderName(name) + (kind === 'note' ? '.md' : ''));
+  const latest = dirOpt ? null : findLatestHandoff(handoffRootsFor(guild.id, session.cwd), name);
+  const work = latest?.kind === 'note' ? readWorkNote(latest.path) : null;
+  if (latest && work?.open) {
+    await interaction.deferReply();
+    if (nameOpt) nameLane(session, nameOpt);
+    try {
+      startTyping(channel);
+      sessionManager.sendMessage(channel.id, buildWorkNotePrompt(name, latest.path, work.path));
+      session.autoHandoffOff = true; // handed over by hand, as below
+      session.autoHandoff = undefined;
+      session.handoffNext = undefined;
+    } catch (err) {
+      console.error('[handoff] Failed to send the handoff request:', err);
+      await interaction.editReply({ content: '세션에 인계 요청을 보내지 못했습니다. 세션이 살아 있는지 확인하세요.' });
+      return;
+    }
+    await interaction.editReply({
+      content:
+        `📝 **${name}** 인계 요청을 보냈습니다. 열린 인계작업노트: \`${displayPath(work.path)}\` (인계 노트 \`${displayPath(latest.path)}\`)` +
+        `\nClaude 가 새 항목을 덧붙이고 나면 \`/a4d clear\` 로 컨텍스트를 비운 뒤 \`너는 ${name}\` 으로 이어가세요.`,
+    });
+    return;
+  }
+
+  const { root, kind, target } = planHandoff(
+    guild.id,
+    session.cwd,
+    name,
+    dirOpt ? resolveHandoffRoot(dirOpt, session.cwd) : undefined,
+  );
 
   await interaction.deferReply();
   if (kind === 'note' && fs.existsSync(target)) {
@@ -66,11 +95,7 @@ export async function handleHandoff(interaction: ChatInputCommandInteraction): P
   }
 
   // Persist what the user told us before the session starts writing.
-  if (nameOpt && session.sessionName !== nameOpt) {
-    session.sessionName = nameOpt;
-    try { updateSessionNameInGuild(guild.id, channel.id, nameOpt); } catch (err) { console.error('[handoff] Failed to persist session name:', err); }
-    startInboxWatch(session); // the lane's inbox rule follows the name
-  }
+  if (nameOpt) nameLane(session, nameOpt); // the lane's inbox rule follows the name
   if (dirOpt) {
     try { rememberHandoffRoot(guild.id, session.cwd, root); } catch (err) { console.error('[handoff] Failed to persist handoff root:', err); }
   }
@@ -80,6 +105,9 @@ export async function handleHandoff(interaction: ChatInputCommandInteraction): P
   try {
     startTyping(channel);
     sessionManager.sendMessage(channel.id, buildHandoffPrompt(name, target, previous, kind));
+    session.autoHandoffOff = true; // the user hands over by hand; the bot must not ask for a second note and clear
+    session.autoHandoff = undefined;
+    session.handoffNext = undefined; // also not for a /a4d next that was still waiting
   } catch (err) {
     console.error('[handoff] Failed to send the handoff request:', err);
     await interaction.editReply({ content: '세션에 인계 요청을 보내지 못했습니다. 세션이 살아 있는지 확인하세요.' });

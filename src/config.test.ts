@@ -92,3 +92,13 @@ describe('saveConfig', () => {
     expect(JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'))).toEqual({ discordToken: 't', discordClientId: 'c', ownerIds: ['1'] });
   });
 });
+
+describe('autoHandoffContextPct', () => {
+  it('defaults to 25, takes 0 ~ 100 from config.json and ignores anything else', async () => {
+    expect((await loadWith({})).autoHandoffContextPct).toBe(25);
+    expect((await loadWith({ autoHandoffContextPct: 0 })).autoHandoffContextPct).toBe(0);
+    expect((await loadWith({ autoHandoffContextPct: 55.5 })).autoHandoffContextPct).toBe(55.5);
+    expect((await loadWith({ autoHandoffContextPct: 150 })).autoHandoffContextPct).toBe(25);
+    expect((await loadWith({ autoHandoffContextPct: '30' })).autoHandoffContextPct).toBe(25);
+  });
+});

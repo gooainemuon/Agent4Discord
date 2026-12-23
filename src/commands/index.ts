@@ -16,6 +16,7 @@ import { handlePermission as handlePermissionCmd } from './permission.js';
 import { handleFork } from './fork.js';
 import { handleHandoff } from './handoff.js';
 import { handleClear } from './clear.js';
+import { handleNext } from './next.js';
 import { handleThreads } from './threads.js';
 import { INBOX_ACTIONS, handleInbox } from './inbox.js';
 import { THREAD_MODES } from '../config.js';
@@ -102,6 +103,21 @@ const a4dCommand = new SlashCommandBuilder()
     sub.setName('clear').setDescription('Start a fresh session in this channel (same folder, no history)')
   )
   .addSubcommand((sub) =>
+    sub.setName('next')
+      .setDescription('Hand off, clear and start this lane again in one go (handoff → clear → "너는 <세션명>")')
+      .addStringOption((opt) =>
+        opt.setName('message')
+          .setDescription('What to tell the new session after "너는 <세션명>" (e.g. what to go on with)')
+          .setMaxLength(1000)
+          .setRequired(false)
+      )
+      .addStringOption((opt) =>
+        opt.setName('name')
+          .setDescription('Session name (default: the one set with "너는 <세션명>")')
+          .setRequired(false)
+      )
+  )
+  .addSubcommand((sub) =>
     sub.setName('threads')
       .setDescription('How tool calls are shown: one thread per turn, per call, or hidden')
       .addStringOption((opt) =>
@@ -153,6 +169,8 @@ commands.set('a4d', async (interaction: ChatInputCommandInteraction) => {
     await handleHandoff(interaction);
   } else if (subcommand === 'clear') {
     await handleClear(interaction);
+  } else if (subcommand === 'next') {
+    await handleNext(interaction);
   } else if (subcommand === 'threads') {
     await handleThreads(interaction);
   } else if (subcommand === 'inbox') {

@@ -12,6 +12,7 @@ import { trackChange, consumeChanges, storeDiffs } from './changeTracker.js';
 import { buildDiffMessage } from '../interactions/diffViewer.js';
 import { loadConfig, type ThreadMode } from '../config.js';
 import { endTurn, getPollingThread, getTurnThread, isPollingCall } from './toolThreads.js';
+import { onBackgroundDone, runAutoHandoff, setAutoHandoffThreshold } from './autoHandoff.js';
 
 // Track typing indicator intervals per channel
 const typingIntervals = new Map<string, ReturnType<typeof setInterval>>();
@@ -168,7 +169,8 @@ let handlersRegistered = false;
 export function setupEventHandlers(client: Client): void {
   if (handlersRegistered) return;
   handlersRegistered = true;
-  const defaultThreadMode: ThreadMode = loadConfig().toolThreadMode;
+  const { toolThreadMode: defaultThreadMode, autoHandoffContextPct: autoHandoffPct } = loadConfig();
+  setAutoHandoffThreshold(autoHandoffPct);
   // --- Stream events (text / thinking deltas) ---
   sessionManager.on('stream_event', async (channelId: string, msg: any) => {
     const channel = client.channels.cache.get(channelId);
@@ -447,6 +449,13 @@ export function setupEventHandlers(client: Client): void {
       // Reaction cleanup is best-effort
     }
 
+    // Real-time context window usage via SDK (same as Claude Code CLI)
+    let ctxPercentage: number | null = null;
+    try {
+      const ctx = await session.query.getContextUsage();
+      if (ctx.percentage > 0) ctxPercentage = ctx.percentage;
+    } catch { /* best-effort */ }
+
     // Mention user with statusline info
     if (session.userId) {
       const resultAny = msg as any;
@@ -459,14 +468,7 @@ export function setupEventHandlers(client: Client): void {
       const outputTokens: number = usage.output_tokens ?? usage.outputTokens ?? 0;
       const cacheRead: number = usage.cache_read_input_tokens ?? usage.cacheReadInputTokens ?? 0;
 
-      // Real-time context window usage via SDK (same as Claude Code CLI)
-      let contextPct: string | null = null;
-      try {
-        const ctx = await session.query.getContextUsage();
-        if (ctx.percentage > 0) {
-          contextPct = `ctx ${ctx.percentage.toFixed(1)}%`;
-        }
-      } catch { /* best-effort */ }
+      const contextPct = ctxPercentage !== null ? `ctx ${ctxPercentage.toFixed(1)}%` : null;
 
       const durationStr = durationMs >= 60_000
         ? `${(durationMs / 60_000).toFixed(1)}m`
@@ -509,6 +511,17 @@ export function setupEventHandlers(client: Client): void {
         console.error('[diff] Failed to create diff thread:', err);
       }
     }
+
+    // Idle with a full context: hand the lane over to a fresh session by itself.
+    await runAutoHandoff(client, textChannel, session, ctxPercentage, autoHandoffPct);
+  });
+
+  // The last background task ended: a handoff that waited for it goes on even if the CLI runs no turn for it.
+  sessionManager.on('background_done', (channelId: string) => {
+    const session = sessionManager.getSession(channelId);
+    const channel = client.channels.cache.get(channelId);
+    if (!session || !channel?.isTextBased()) return;
+    onBackgroundDone(client, channel as TextChannel, session, autoHandoffPct);
   });
 
   sessionManager.on('ended', async (channelId: string) => {

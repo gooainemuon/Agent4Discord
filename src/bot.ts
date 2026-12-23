@@ -19,10 +19,8 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources';
 import { checkForUpdates } from './utils/updateCheck.js';
 import { setupAutoArchive } from './sessions/autoArchive.js';
 import { setupLifecycle } from './sessions/lifecycle.js';
-import { prepareSessionMessage } from './sessions/handoff.js';
-import { inboxWatchNote, setupInboxWatch, startInboxWatch } from './sessions/inboxWatch.js';
-import { rosterWarning } from './sessions/roster.js';
-import { readRoster } from './sessions/inboxConfig.js';
+import { prepareLaneMessage } from './sessions/laneStart.js';
+import { setupInboxWatch } from './sessions/inboxWatch.js';
 import { forgetChannelThreads } from './sessions/toolThreads.js';
 import { setupModelCatalog } from './sessions/modelCatalog.js';
 import { handleModelAutocomplete } from './commands/model.js';
@@ -168,17 +166,8 @@ export async function startBot(): Promise<void> {
 
     try {
       // "너는 <세션명>" on an unnamed session names it and prepends the handoff start procedure.
-      const prepared = prepareSessionMessage(session, message.content);
-      let content = prepared.content;
-      if (prepared.notice) {
-        // A named lane: watch its inbox if the project has inbox rules (.claude/a4d-inbox.json).
-        const watch = startInboxWatch(session);
-        if (watch.ok) content = `${inboxWatchNote(watch.dir)}\n${content}`;
-        const watchLine = watch.ok ? `\n📬 인박스 감시 시작: \`${watch.dir}\`` : '';
-        const warning = session.sessionName ? rosterWarning(readRoster(session.cwd), session.sessionName) : null;
-        const rosterLine = warning ? `\n${warning}` : '';
-        await message.channel.send(prepared.notice + watchLine + rosterLine).catch(() => {});
-      }
+      const { content, notice } = prepareLaneMessage(session, message.content);
+      if (notice) await message.channel.send(notice).catch(() => {});
 
       // Process attachments if present
       if (message.attachments.size > 0) {

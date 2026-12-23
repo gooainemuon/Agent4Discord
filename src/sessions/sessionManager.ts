@@ -43,6 +43,44 @@ export interface ActiveSession {
   /** false after /a4d inbox off; otherwise a named session's lane inbox is watched (see sessions/inboxWatch.ts). */
   inboxWatch?: boolean;
   totalCostUsd: number;
+  /** Background tasks (Bash, subagents) still running after the turn; watchers are left out. Auto handoff waits for none. */
+  backgroundTasks: Set<string>;
+  /**
+   * Set while an automatic handoff waits for its record (see sessions/autoHandoff.ts): the new note `target`,
+   * or, when the lane's note `target` has an open work note, an entry appended to `workNote`.
+   */
+  autoHandoff?: {
+    name: string;
+    target: string;
+    kind: 'note' | 'folder';
+    workNote?: { path: string; size: number };
+    /** Asked with /a4d next (see handoffNext). */
+    next?: { message?: string };
+    sentAt: number;
+    resultsAt: number;
+  };
+  /**
+   * /a4d next was asked: hand over at the next idle moment whatever the context use.
+   * `message` goes to the new session after "너는 <세션명>".
+   */
+  handoffNext?: { message?: string };
+  /** The wind-down notice (over the threshold while background tasks run) went out; once per session. */
+  autoHandoffWindDown?: boolean;
+  /** No automatic handoff in this session (one wrote no note, a manual handoff was asked, too many in a row). */
+  autoHandoffOff?: boolean;
+  /** Started by an automatic handoff; its first turn decides whether another one can ever help. */
+  autoHandoffFresh?: boolean;
+  /** Messages handed to the CLI and turns ended, so a handoff knows whether anything ran after its request. */
+  sentCount: number;
+  resultCount: number;
+  /**
+   * User sends still queued in the CLI when the last turn ended (result.queued_turn_count): another turn
+   * follows without further input, so the session is not idle. A send may also be folded into the running
+   * turn, so sentCount - resultCount cannot tell this.
+   */
+  queuedTurns?: number;
+  /** When the CLI last sent anything; a quiet stretch after the last background task ends means no turn of its own follows. */
+  lastEventAt?: number;
   createdAt: string;
   resolveNext: ((msg: SDKUserMessage) => void) | null;
   /** Messages waiting for the SDK to ask for input; drained by the message stream in order. */
@@ -167,6 +205,9 @@ class SessionManager extends EventEmitter {
       permissionMode: permissionMode ?? 'default',
       effort,
       totalCostUsd: 0,
+      backgroundTasks: new Set(),
+      sentCount: 0,
+      resultCount: 0,
       createdAt: new Date().toISOString(),
       resolveNext: null,
       pendingMessages: pending,
@@ -200,6 +241,7 @@ class SessionManager extends EventEmitter {
       throw new Error(`Session for channel ${channelId} is ${session.state}`);
     }
     session.state = 'running';
+    session.sentCount = (session.sentCount ?? 0) + 1;
     // Every turn, because deck forgets the name when the session's process ends (bot restart, /a4d clear).
     notifyDeckName(session.sessionId, session.sessionName);
     const msg = {
@@ -324,6 +366,7 @@ class SessionManager extends EventEmitter {
   private async _processEvents(session: ActiveSession): Promise<void> {
     try {
       for await (const msg of session.query) {
+        session.lastEventAt = Date.now();
         // Log all non-stream messages for debugging
         if (msg.type !== 'stream_event' && msg.type !== 'tool_progress') {
           console.log(`[sdk:${msg.type}]`, JSON.stringify(msg, null, 2).slice(0, 500));
@@ -340,6 +383,12 @@ class SessionManager extends EventEmitter {
             }
             if ((sysMsg as any).subtype === 'local_command_output') {
               this.emit('local_command_output', session.channelId, (sysMsg as any).content);
+            }
+            {
+              const before = session.backgroundTasks?.size ?? 0;
+              trackBackgroundTasks(session, sysMsg);
+              // The last task ended: something may have waited for it (auto handoff, /a4d next).
+              if (before > 0 && session.backgroundTasks.size === 0) this.emit('background_done', session.channelId);
             }
             // Not the end of a turn: init, status, hook and task messages arrive mid-turn. Only a
             // result makes the session idle.
@@ -358,6 +407,8 @@ class SessionManager extends EventEmitter {
             console.log(`[sdk:result] subtype=${resultMsg.subtype}, cost=$${resultMsg.total_cost_usd}`);
             session.totalCostUsd = resultMsg.total_cost_usd ?? session.totalCostUsd;
             session.state = 'idle';
+            session.resultCount = (session.resultCount ?? 0) + 1;
+            session.queuedTurns = resultMsg.queued_turn_count ?? 0;
             this.emit('result', session.channelId, resultMsg);
             break;
           }
@@ -399,6 +450,36 @@ class SessionManager extends EventEmitter {
     }
   }
 }
+
+/**
+ * Keep session.backgroundTasks up to date. background_tasks_changed carries the whole set (replace it);
+ * task_started / task_notification are the edges, used only until the CLI has sent a set (edges do not
+ * say which tasks are watchers). Watchers (ambient) do not count: they run for the whole session.
+ */
+export function trackBackgroundTasks(session: ActiveSession, msg: { subtype?: string } & Record<string, any>): void {
+  session.backgroundTasks ??= new Set();
+  switch (msg.subtype) {
+    case 'background_tasks_changed': {
+      const tasks: { task_id: string; ambient?: boolean }[] = Array.isArray(msg.tasks) ? msg.tasks : [];
+      session.backgroundTasks = new Set(tasks.filter((t) => !t.ambient).map((t) => t.task_id));
+      sentTaskSet.add(session);
+      break;
+    }
+    case 'task_started':
+      if (sentTaskSet.has(session)) break;
+      // Only tasks that outlive the call; a foreground subagent ends inside its turn.
+      if (typeof msg.task_id === 'string' && msg.is_backgrounded === true && !msg.skip_transcript) {
+        session.backgroundTasks.add(msg.task_id);
+      }
+      break;
+    case 'task_notification':
+      if (typeof msg.task_id === 'string') session.backgroundTasks.delete(msg.task_id);
+      break;
+  }
+}
+
+/** Sessions whose CLI sends background_tasks_changed (then the set alone is trusted). */
+const sentTaskSet = new WeakSet<ActiveSession>();
 
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

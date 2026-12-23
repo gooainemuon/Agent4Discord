@@ -39,6 +39,8 @@ Agent4Discord (A4D) is a self-hosted Discord bot that lets you interact with [Cl
 - **Session Resume** — Resume CLI-created sessions or stopped sessions with `/a4d resume`
 - **Resume Instructions** — After a bot restart, sessions resume on their own; if the session directory has `.claude/a4d-on-resume.md`, its text is sent to the session (e.g. to restart a background watch)
 - **Session Lanes & Handoff** — Start a session with `너는 <session name>` to name it. `/a4d handoff` has Claude write a new note `.planning/handoff/YYYY-MM-DD-hhmm-<session name>.md` in the session directory (the folder is made if missing; one new file each time, never edited; the note says where the inbox and work log are). `/a4d clear` starts a fresh session in the same channel; a new session that opens with `너는 <session name>` reads the newest handoff of that name and reports before continuing. With `dir`, handoffs go to that folder instead (remembered per session directory) as `YYYY-MM-DD-hhmm-<session name>/` folders with `HANDOFF.md`, `INBOX.md` and `WORKLOG.md`. Handoffs left in the session directory itself are still found
+- **Automatic Handoff** — When a named session is idle (turn over, no message waiting, also none the CLI still has queued, no background Bash or subagent) and its context use is at least `autoHandoffContextPct` (default 25%), the bot sends the same request as `/a4d handoff`; once that turn ends and the note is there it clears like `/a4d clear` and starts the new session with `너는 <session name>`. If another turn (a user or inbox message) ran after the request it does not clear and asks for a new note. It turns itself off for that session when no note comes, when a fresh session starts over the threshold (not counted when an open work note or a `/a4d next` message gives that first turn work to do), after 3 handoffs or 6 requests in an hour, or after an error. `/a4d handoff` turns it off for that session too, so the bot does not ask for a second note, and cancels a waiting `/a4d next`. Unnamed sessions are left alone. Over the threshold with background tasks still running, the bot tells the session once to wind down (`[A4D wind-down]`: start no new subagent or background task) and hands off when they are done: at the end of the turn the CLI runs for them, or after 10 s without any event from the CLI. The new session reports and stops; the line after `너는 <session name>` (typed, or a `/a4d next` message) is the user's instruction and is done after the report. `/a4d next` runs the same steps when the user asks, whatever the context use (also where the automatic handoff is off; not counted in the hourly limit); `/a4d handoff` and `/a4d clear` stay as they are
+- **Work Notes** — A task that takes several sessions keeps one handoff note and one work note (`…-<session name>-작업.md`, next to the note). While the newest note's work note is open, `/a4d handoff` (without `dir`), `/a4d next` and the automatic handoff have the session append an entry to the work note instead of writing a new note (the automatic handoff checks that the file grew), and the new session reads the note and the last entry only, reports and goes on to the end point the note names when the user named it (`[사용자 MM-DD 원문]`; an end point the session only suggested, `[판단]`, is asked about instead). A `## 완료 YYYY-MM-DD` line outside code blocks closes it (also when the user stops the task: `(중단: …)`); the next handoff writes a new note. A session that writes a note at the start of such a task writes the empty work note with it. The format is in `rules/handoff.md`
 - **Inbox Watch** — In a project with `.claude/a4d-inbox.json`, the bot watches the project's inbox folder for each named session and passes new message files addressed to that lane (path and first lines) to the session when it is idle. The watch survives restarts, resume and `/a4d clear`, so Claude needs no watch loop of its own; `/a4d inbox off` turns it off
 - **Usage Tracker** — `#a4d-usage` channel shows session costs, tokens, and rate limits
 - **Plugin Support** — Auto-loads your installed Claude Code plugins (skills, hooks)
@@ -95,6 +97,7 @@ npx agent4discord@latest
 | `/a4d close` | Stop the session and delete the channel |
 | `/a4d handoff [dir] [name]` | Ask Claude to write a new handoff note `.planning/handoff/YYYY-MM-DD-hhmm-<session name>.md` (with `dir`: a `YYYY-MM-DD-hhmm-<session name>/` folder with handoff note, inbox and work log) |
 | `/a4d clear` | Start a fresh session in this channel (same folder, model and permissions, no history) |
+| `/a4d next [message] [name]` | Handoff → clear → `너는 <session name>` in one go. A running turn and background tasks go first. `message` is passed to the new session on the line after `너는 <session name>` |
 | `/a4d threads <turn\|each\|off>` | How tool calls are shown: one thread per turn (default), one per call, or hidden |
 | `/a4d inbox [on\|off\|status]` | The bot's watch of the project inbox for this lane (on by default; `on` re-reads the rules) |
 
@@ -142,6 +145,8 @@ Settings live in two places, so that each device can run its own bot and still b
 `maxSessionsPerUser` (built-in default 10) caps how many sessions one user can run at once (start, resume and fork). It is re-read on every session start, so no restart is needed.
 
 `autoResumeSessions` (default true) resumes the session channels under `A4D - Sessions` when the bot starts again. Each channel gets a one-line notice of the outcome.
+
+`autoHandoffContextPct` (default 25, 0 = off) is the context use in percent at which the automatic handoff starts (see Automatic Handoff above). A change takes effect when the bot starts again.
 
 `toolThreadMode` (default `turn`) is the tool-thread mode new sessions start with; `/a4d threads` changes it per session and the choice survives a resume. The private polling thread needs the bot's **Create Private Threads** permission; without it polling calls fall back to the turn thread.
 
@@ -223,6 +228,7 @@ src/
 │   ├── close.ts              # /a4d close
 │   ├── handoff.ts            # /a4d handoff
 │   ├── clear.ts              # /a4d clear
+│   ├── next.ts               # /a4d next
 │   ├── threads.ts            # /a4d threads
 │   └── inbox.ts              # /a4d inbox
 ├── interactions/
