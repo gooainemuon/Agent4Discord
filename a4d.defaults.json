@@ -4,5 +4,5 @@
   "logLevel": "info",
   "maxSessionsPerUser": 100,
   "autoResumeSessions": true,
-  "toolThreadMode": "turn"
+  "toolThreadMode": "off"
 }

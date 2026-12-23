@@ -98,7 +98,7 @@ npx agent4discord@latest
 | `/a4d handoff [dir] [name]` | Claude 에게 새 인계 노트 `.planning/handoff/YYYY-MM-DD-hhmm-<세션명>.md` 작성을 요청 (`dir` 을 주면 그 안에 `YYYY-MM-DD-hhmm-<세션명>/` 폴더를 만들고 인계 노트·인박스·작업 로그) |
 | `/a4d clear` | 이 채널에서 새 세션 시작 (같은 폴더·모델·권한, 대화 기록 없음) |
 | `/a4d next [message] [name]` | 인계 → 비우기 → `너는 <세션명>` 을 한 번에. 턴이 돌고 있으면 끝난 뒤, 백그라운드 작업이 있으면 끝난 뒤에 함. `message` 는 새 세션에 `너는 <세션명>` 다음 줄로 전함 |
-| `/a4d threads <turn\|each\|off>` | 도구 호출 표시 방식: 턴마다 스레드 하나(기본), 호출마다 하나, 숨김 |
+| `/a4d threads <turn\|each\|off>` | 도구 호출 표시 방식: 턴마다 스레드 하나(코드 기본), 호출마다 하나, 숨김 |
 | `/a4d inbox [on\|off\|status]` | 이 레인의 프로젝트 인박스 감시 켜기·끄기·상태 (기본 켜짐, `on` 은 규칙을 다시 읽음) |
 
 ## 채널 구조
@@ -138,7 +138,7 @@ A4D - Sessions
   "logLevel": "info",
   "maxSessionsPerUser": 100,
   "autoResumeSessions": true,
-  "toolThreadMode": "turn"
+  "toolThreadMode": "off"
 }
 ```
 
@@ -148,7 +148,7 @@ A4D - Sessions
 
 `autoHandoffContextPct`(기본 25, 0 이면 끔)는 자동 인계를 시작하는 컨텍스트 사용 % 입니다(위 '자동 인계'). 바꾸면 봇을 다시 켜야 적용됩니다.
 
-`toolThreadMode`(기본 `turn`)는 새 세션의 도구 스레드 모드입니다. `/a4d threads` 로 세션별로 바꾸며 재개 후에도 유지됩니다. 비공개 폴링 스레드에는 봇의 **비공개 스레드 만들기** 권한이 필요하고, 없으면 폴링 호출도 턴 스레드로 갑니다.
+`toolThreadMode`(코드 기본 `turn`, `a4d.defaults.json` 은 `off` 라 도구 호출을 숨김)는 새 세션의 도구 스레드 모드입니다. `/a4d threads` 로 세션별로 바꾸며 재개 후에도 유지됩니다. 비공개 폴링 스레드에는 봇의 **비공개 스레드 만들기** 권한이 필요하고, 없으면 폴링 호출도 턴 스레드로 갑니다.
 
 `deckCommand`(기본 빈 값, `config.json` 에서만 읽음)는 muon-hmi 의 `deck`(이 기기의 Claude Code 세션 상태를 보드에 보이는 PC 앱) 경로입니다. 적어 두면 봇이 승인 버튼을 올릴 때 `<deckCommand> agent-host <Claude 세션 id> ask` 를, 그 채널에 열린 마지막 요청에 답이 오면 `allow` 나 `deny` 를 불러서 보드에 "입력 대기"가 보입니다. 묻지 않고 허용한 호출은 알리지 않습니다. "너는 <세션명>"으로 이름을 받은 세션은 턴을 시작할 때마다, 세션 id 가 바뀔 때, 그리고 봇이 세션을 이어받을 때(재시작 뒤, `/a4d resume`) `<deckCommand> agent-host <Claude 세션 id> name <세션명>` 도 불러서 보드에 폴더 이름 대신 세션명이 보입니다. 봇은 deck 을 기다리지 않고, deck 이 없거나 실패하면 로그만 남깁니다. 모든 세션은 환경 변수 `DECK_AGENT_KIND=discord` 를 달고 시작하며 deck 의 훅이 이것을 세션 종류로 보입니다. 설정은 요청마다 다시 읽고, 환경 변수는 봇을 다시 띄워야 들어갑니다.
 

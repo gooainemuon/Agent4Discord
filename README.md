@@ -98,7 +98,7 @@ npx agent4discord@latest
 | `/a4d handoff [dir] [name]` | Ask Claude to write a new handoff note `.planning/handoff/YYYY-MM-DD-hhmm-<session name>.md` (with `dir`: a `YYYY-MM-DD-hhmm-<session name>/` folder with handoff note, inbox and work log) |
 | `/a4d clear` | Start a fresh session in this channel (same folder, model and permissions, no history) |
 | `/a4d next [message] [name]` | Handoff → clear → `너는 <session name>` in one go. A running turn and background tasks go first. `message` is passed to the new session on the line after `너는 <session name>` |
-| `/a4d threads <turn\|each\|off>` | How tool calls are shown: one thread per turn (default), one per call, or hidden |
+| `/a4d threads <turn\|each\|off>` | How tool calls are shown: one thread per turn (built-in default), one per call, or hidden |
 | `/a4d inbox [on\|off\|status]` | The bot's watch of the project inbox for this lane (on by default; `on` re-reads the rules) |
 
 ## Channel Structure
@@ -138,7 +138,7 @@ Settings live in two places, so that each device can run its own bot and still b
   "logLevel": "info",
   "maxSessionsPerUser": 100,
   "autoResumeSessions": true,
-  "toolThreadMode": "turn"
+  "toolThreadMode": "off"
 }
 ```
 
@@ -148,7 +148,7 @@ Settings live in two places, so that each device can run its own bot and still b
 
 `autoHandoffContextPct` (default 25, 0 = off) is the context use in percent at which the automatic handoff starts (see Automatic Handoff above). A change takes effect when the bot starts again.
 
-`toolThreadMode` (default `turn`) is the tool-thread mode new sessions start with; `/a4d threads` changes it per session and the choice survives a resume. The private polling thread needs the bot's **Create Private Threads** permission; without it polling calls fall back to the turn thread.
+`toolThreadMode` (built-in default `turn`; `a4d.defaults.json` sets `off`, so tool calls are hidden) is the tool-thread mode new sessions start with; `/a4d threads` changes it per session and the choice survives a resume. The private polling thread needs the bot's **Create Private Threads** permission; without it polling calls fall back to the turn thread.
 
 `deckCommand` (default empty, read from `config.json` only) is the path of muon-hmi's `deck`, a PC app that shows this device's Claude Code sessions on a board. When set, the bot runs `<deckCommand> agent-host <claude session id> ask` when it posts permission buttons, and `allow` or `deny` when the last open request of the channel is answered, so the board shows that the session waits for you. Calls the bot allows without asking are not reported. For a session named with "너는 <세션명>" the bot also runs `<deckCommand> agent-host <claude session id> name <session name>` at the start of every turn, when the session id changes and when the bot resumes the session (after a restart, `/a4d resume`), so the board shows the name instead of the folder. The bot does not wait for deck, and a missing or failing deck is only logged. Every session also starts with `DECK_AGENT_KIND=discord` in its environment, which deck's hook shows as the session's kind. The setting is read on each request; the environment variable needs a bot restart.
 
